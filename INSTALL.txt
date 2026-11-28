@@ -1,0 +1,56 @@
+HyperSpace 1.0.4 — installation on another Mac
+=============================================
+
+Requirements: macOS 13 Ventura or later, Apple silicon or Intel (universal
+arm64 + x86_64 app). No Xcode, Rosetta, account, or third-party runtime is
+required. The oldest supported OS and physical Intel hardware have not been
+runtime-tested for this release.
+
+1. Quit any existing HyperSpace using its menu bar menu before replacing it.
+2. Open HyperSpace-1.0.4-universal.dmg. Drag HyperSpace.app onto Applications.
+   Authenticate if macOS requests permission to copy there. Eject the disk
+   image. Do not launch or enable login startup from inside the disk image.
+   ZIP alternative: extract the ZIP and move HyperSpace.app to /Applications.
+3. Open /Applications/HyperSpace.app. This is a locally signed, unnotarized
+   build, not an Apple Developer ID release. Gatekeeper may block first open.
+   Only if you trust the sender and verified the download, open System Settings
+   > Privacy & Security after attempting to launch, choose Open Anyway, and
+   confirm Open. Managed Macs may prohibit this override; ask the administrator.
+   Do not disable Gatekeeper, remove quarantine globally, or install/trust a
+   signing certificate. No certificate or private key needs to be installed.
+4. HyperSpace lives in the menu bar (command-square icon), not the Dock. Open
+   Settings there. Grant Accessibility (called Device Control and Data Access
+   on some macOS releases) and Input Monitoring if requested in System Settings
+   > Privacy & Security. Click Recheck permissions; quit/reopen if necessary.
+   When Accessibility already permits its keyboard filter, a separate Input
+   Monitoring grant may not be needed. Permissions must be granted on each Mac;
+   they do not transfer with the app.
+5. Keep the app in /Applications. If an older entry is enabled but access fails,
+   remove that HyperSpace entry with minus, add this installed app with plus,
+   and restart HyperSpace. Enable Launch at login in Preferences if desired.
+
+Quick check: hold Caps Lock and press A/D to arrange the focused window left/
+right, W to maximize, or V to center. Caps Lock alone no longer capitalizes.
+Pause Hyper key or Quit restores its mapping. Avoid simultaneous Caps Lock
+remappers. Secure Input and the lock/login screen can prevent keyboard capture.
+
+Settings stay on the local Mac in UserDefaults (local.hyperspace.mac). Use
+Preferences JSON export/import to transfer settings separately; review app
+paths and Apple Shortcut names for the destination Mac. The installer includes
+no personal settings or signing secrets.
+
+Updates retain the existing persistent signing certificate identity. That local
+signature protects integrity and update identity; it is not Apple approval or
+notarization. The DMG itself is unsigned. An Apple-trusted release would need a
+Developer ID certificate and notarization, which this package does not provide.
+
+Checksums: place the .sha256 file, DMG, ZIP, and INSTALL.txt together, then run
+  shasum -a 256 -c HyperSpace-1.0.4-universal.sha256
+Compare checksums through a trusted channel. A checksum alone is not proof of
+the sender's identity.
+
+Uninstall: disable Launch at login, Quit from the menu bar, then move
+/Applications/HyperSpace.app to Trash. Remove its privacy entries if desired.
+For abnormal keyboard recovery, quit HyperSpace first and run:
+  /Applications/HyperSpace.app/Contents/MacOS/HyperSpace --restore-caps-lock
+A Mac restart also clears session-level hidutil remapping.

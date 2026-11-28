@@ -1,0 +1,6 @@
+.build/
+.local-signing/
+.DS_Store
+dist/
+*.xcuserstate
+.swiftpm/
