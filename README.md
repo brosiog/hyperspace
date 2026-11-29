@@ -1,5 +1,8 @@
 # HyperSpace
 
+[![Build and test](https://github.com/brosiog/hyperspace/actions/workflows/ci.yml/badge.svg)](https://github.com/brosiog/hyperspace/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 A small native macOS menu bar app that turns **Caps Lock into Hyper** (Control + Option + Shift + Command). Arrange windows, open or focus applications, show/hide apps, and run Apple Shortcuts with configurable Caps Lock chords. macOS 13 or later; no third-party libraries, accounts, or network requests.
 
 ## Run
@@ -95,6 +98,10 @@ Keep `.local-signing/` private and preserve it across builds and build-cache cle
 Run `bash scripts/test-signing.sh` to verify that changed executables retain the same designated requirement and an unrelated signature cannot satisfy it. For Apple-trusted distribution without manual first-launch approval, use your own Developer ID and a complete hardened-runtime signing/notarization workflow; the packaging script does not perform notarization. `HYPERSPACE_SIGN_IDENTITY` overrides the local identity. Setting it explicitly to `-` opts back into ad-hoc signing and its per-build permission resets. Changing from the persistent local certificate to Developer ID also changes the permission identity.
 
 Open `Package.swift` in Xcode to work on the project. This package targets macOS 13+ and uses SwiftUI, AppKit, Core Graphics, Accessibility, and ServiceManagement.
+
+## Contributing
+
+Bug reports, feature ideas, documentation fixes, and code contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow and [the Code of Conduct](CONTRIBUTOR_COVENANT.md) for community expectations. Please use the issue templates when reporting a bug or suggesting an improvement.
 
 ## Keyboard recovery and limits
 

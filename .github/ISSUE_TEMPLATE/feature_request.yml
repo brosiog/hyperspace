@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest an improvement to HyperSpace
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: Describe the problem or task this would help with.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would a good solution look like?
+      description: Share your idea, including examples if useful.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Other approaches
+      description: Have you tried another way to address this?
+    validations:
+      required: false

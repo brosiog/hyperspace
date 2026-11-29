@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a problem with HyperSpace
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for taking the time to report a problem. Please avoid including private information or signing credentials."
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "e.g. macOS 15.2"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: HyperSpace version
+      placeholder: "e.g. 1.0.4 or current build from source"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Include the steps that led to the problem and what you expected instead.
+      placeholder: "1. Open…\n2. Press…\n3. See…"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Anything else?
+      description: Add relevant logs or screenshots, after removing personal information.
+    validations:
+      required: false
