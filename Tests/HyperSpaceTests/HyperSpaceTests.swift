@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Testing
 @testable import HyperSpace
 
@@ -116,6 +117,12 @@ import Testing
         throwsError(try CapsLockRemapper.parseMappings(table + "100000a06 UserKeyMapping (null)"))
     }
 
+    @Test func testServiceAndDeviceRowsOfOneKeyboardAreNotTwoKeyboards() throws {
+        let table = "RegistryID Key Value\n100000a05 UserKeyMapping ( { HIDKeyboardModifierMappingSrc = 30064771129; HIDKeyboardModifierMappingDst = 30064771181; } )\n100000a06 UserKeyMapping (null)"
+        try equal(try CapsLockRemapper.parseMappings(table, serviceIDs: [0x100000a05]), [CapsLockRemapper.ownMapping])
+        throwsError(try CapsLockRemapper.parseMappings(table))
+    }
+
     @Test func testRestoreNeverOverwritesCapsMappingChangedByAnotherApp() {
         let foreignCaps = HIDMapping(source: CapsLockRemapper.caps, destination: 0x7000000E0)
         equal(CapsLockRemapper.restoredMappings(current: [foreignCaps], originalCaps: []), [foreignCaps])
@@ -127,6 +134,17 @@ import Testing
         for code: UInt16 in [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 79, 255] { isFalse(KeyboardKey.isRecordable(code)) }
         equal(KeyboardKey.label(code: 123, characters: nil), "←")
         equal(KeyboardKey.label(code: 18, characters: "1"), "1")
+    }
+
+    @Test func testEventTapVerificationRejectsStrippedKeyEvents() {
+        let stripped = CGEventTapInformation(eventTapID: 1, tapPoint: .cgSessionEventTap, options: .defaultTap,
+                                             eventsOfInterest: 0x0e4010fe, tappingProcess: 42, processBeingTapped: 0,
+                                             enabled: true, minUsecLatency: 0, avgUsecLatency: 0, maxUsecLatency: 0)
+        isFalse(HyperKeyEngine.tapContainsKeyEvents([stripped], pid: 42))
+        let complete = CGEventTapInformation(eventTapID: 2, tapPoint: .cgSessionEventTap, options: .defaultTap,
+                                             eventsOfInterest: 0x0e401cfe, tappingProcess: 42, processBeingTapped: 0,
+                                             enabled: true, minUsecLatency: 0, avgUsecLatency: 0, maxUsecLatency: 0)
+        isTrue(HyperKeyEngine.tapContainsKeyEvents([complete], pid: 42))
     }
 }
 

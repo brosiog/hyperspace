@@ -26,7 +26,8 @@ final class AppState: ObservableObject {
         PermissionAssessment(accessibility: accessibility, inputMonitoring: inputMonitoring, eventTapAvailable: keyboardAccess).ready
     }
     var keyboardPermissionDetail: String {
-        if !accessibility { return "Enable Accessibility first; it also authorizes the Hyper key." }
+        if !accessibility { return "Enable Accessibility first; then allow Input Monitoring." }
+        if !keyboardAccess { return "Enable Input Monitoring for HyperSpace in System Settings." }
         if keyboardAccess && !inputMonitoring { return "Keyboard control is available through Accessibility." }
         return "Recognize Caps Lock and your key chords."
     }
@@ -140,10 +141,12 @@ final class AppState: ObservableObject {
                 try engine.start()
                 if !keyboardAccess { keyboardAccess = true }
                 try remapper.enable()
+                notice = nil
                 active = true
             } catch {
                 engine.stop()
                 try? remapper.disable()
+                if !engine.isRunning { keyboardAccess = false }
                 active = false
                 notice = error.localizedDescription
             }

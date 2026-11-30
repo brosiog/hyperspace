@@ -1,5 +1,7 @@
 import Foundation
 import Darwin
+import IOKit
+import IOKit.hid
 
 struct HIDMapping: Codable, Equatable {
     var source: UInt64
@@ -35,10 +37,27 @@ final class CapsLockRemapper {
     static func readMappings(matching: String? = nil) throws -> [HIDMapping] {
         var arguments = ["property"]
         if let matching { arguments += ["--matching", matching] }
-        return try parseMappings(command(arguments + ["--get", "UserKeyMapping"]))
+        let text = try command(arguments + ["--get", "UserKeyMapping"])
+        // One physical keyboard is listed as an HID service AND an IOHIDUserDevice sharing
+        // identical identifiers; only the service carries the mapping, so read services only.
+        return try parseMappings(text, serviceIDs: matching == nil ? nil : try? serviceRegistryIDs(matching: matching!))
     }
 
-    static func parseMappings(_ text: String) throws -> [HIDMapping] {
+    /// Registry IDs of HID event services (not their backing devices) matching `matching`.
+    static func serviceRegistryIDs(matching: String) throws -> Set<UInt64> {
+        let devices = try command(["list", "--matching", matching, "--ndjson"])
+        var ids = Set<UInt64>()
+        for line in devices.split(separator: "\n") {
+            guard let data = String(line).data(using: .utf8),
+                  let device = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  device["type"] as? String == "service",
+                  let id = (device["IORegistryEntryID"] as? NSNumber)?.uint64Value else { continue }
+            ids.insert(id)
+        }
+        return ids
+    }
+
+    static func parseMappings(_ text: String, serviceIDs: Set<UInt64>? = nil) throws -> [HIDMapping] {
         let output = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if output.isEmpty || output == "(null)" || output == "null" { return [] }
         if output.hasPrefix("RegistryID") {
@@ -46,11 +65,18 @@ final class CapsLockRemapper {
             let source = output as NSString
             let rows = expression.matches(in: output, range: NSRange(location: 0, length: source.length))
             var values: [[HIDMapping]] = []
+            var serviceValues: [[HIDMapping]] = []
             for (index, row) in rows.enumerated() {
                 let start = NSMaxRange(row.range)
                 let end = index + 1 < rows.count ? rows[index + 1].range.location : source.length
-                values.append(try parseMappings(source.substring(with: NSRange(location: start, length: end - start))))
+                let parsed = try parseMappings(source.substring(with: NSRange(location: start, length: end - start)))
+                values.append(parsed)
+                let idText = source.substring(with: NSRange(location: row.range.location, length: row.range.length))
+                    .split(whereSeparator: { $0 == " " || $0 == "\t" }).first.map(String.init) ?? ""
+                if let serviceIDs, let id = UInt64(idText, radix: 16), serviceIDs.contains(id) { serviceValues.append(parsed) }
             }
+            // Drop device-level rows when we know which rows are services.
+            if !serviceValues.isEmpty { values = serviceValues }
             guard let first = values.first else { return [] }
             guard values.allSatisfy({ $0 == first }) else {
                 throw AppError.message("Two keyboards with identical device identifiers have different remappings. Make their mappings match before enabling HyperSpace.")
@@ -122,9 +148,10 @@ final class CapsLockRemapper {
     func enable() throws {
         guard !active else { return }
         if FileManager.default.fileExists(atPath: Self.recoveryURL.path) {
-            let recovery = try JSONDecoder().decode(RemapRecovery.self, from: Data(contentsOf: Self.recoveryURL))
-            if recovery.ownerPID != getpid(), kill(recovery.ownerPID, 0) == 0 {
-                for keyboard in recovery.keyboards where try Self.readMappings(matching: keyboard.matching).contains(Self.ownMapping) {
+            // A missing/corrupt file or one owned by a dead process is stale and must not block startup.
+            if let recovery = try? JSONDecoder().decode(RemapRecovery.self, from: Data(contentsOf: Self.recoveryURL)),
+               recovery.ownerPID != getpid(), kill(recovery.ownerPID, 0) == 0 {
+                for keyboard in recovery.keyboards where (try? Self.readMappings(matching: keyboard.matching))?.contains(Self.ownMapping) == true {
                     throw AppError.message("Another HyperSpace instance is managing Caps Lock.")
                 }
             }
@@ -147,6 +174,8 @@ final class CapsLockRemapper {
             for (matching, original) in originals {
                 try Self.writeMappings(original.filter { $0.source != Self.caps } + [Self.ownMapping], matching: matching)
             }
+            // Clear any latched Caps Lock state before the physical Caps Lock key stops toggling it.
+            Self.clearCapsLockState()
             active = true
             let task = Process()
             task.executableURL = Bundle.main.executableURL
@@ -195,13 +224,28 @@ final class CapsLockRemapper {
 
     static func recover() throws {
         guard FileManager.default.fileExists(atPath: recoveryURL.path) else { return }
-        let saved = try JSONDecoder().decode(RemapRecovery.self, from: Data(contentsOf: recoveryURL))
+        // Corrupt file: nothing trustworthy to restore; treat as absent.
+        guard let saved = try? JSONDecoder().decode(RemapRecovery.self, from: Data(contentsOf: recoveryURL)) else {
+            try? FileManager.default.removeItem(at: recoveryURL)
+            return
+        }
         for keyboard in saved.keyboards {
-            let current = try readMappings(matching: keyboard.matching)
+            // Offline keyboards or orphan entries can't be read; skip them rather than block.
+            guard let current = try? readMappings(matching: keyboard.matching) else { continue }
             let restored = restoredMappings(current: current, originalCaps: keyboard.originalCaps)
             if restored != current { try writeMappings(restored, matching: keyboard.matching) }
         }
         try FileManager.default.removeItem(at: recoveryURL)
+    }
+
+    private static func clearCapsLockState() {
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOHIDSystem"))
+        guard service != IO_OBJECT_NULL else { return }
+        defer { IOObjectRelease(service) }
+        var connect: io_connect_t = 0
+        guard IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect) == KERN_SUCCESS else { return }
+        defer { IOServiceClose(connect) }
+        _ = IOHIDSetModifierLockState(connect, Int32(kIOHIDCapsLockState), false)
     }
 
     static func runWatchdog(parentPID: Int32) {

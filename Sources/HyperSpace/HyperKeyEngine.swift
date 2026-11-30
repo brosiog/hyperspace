@@ -15,20 +15,38 @@ final class HyperKeyEngine {
     private let marker: Int64 = 0x4859504552535043
     var onAction: ((KeyBinding) -> Void)?
 
+    static let requiredKeyMask: CGEventMask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
+
     var isRunning: Bool {
         lock.lock(); defer { lock.unlock() }
         return tap.map { CFMachPortIsValid($0) } ?? false
     }
 
+    static func tapContainsKeyEvents(_ taps: [CGEventTapInformation], pid: pid_t = getpid(), requiredMask: CGEventMask = requiredKeyMask) -> Bool {
+        taps.contains { $0.tappingProcess == pid && $0.enabled && ($0.eventsOfInterest & requiredMask) == requiredMask }
+    }
+
+    static func tapReceivesKeyEvents(pid: pid_t = getpid(), requiredMask: CGEventMask = requiredKeyMask) -> Bool {
+        var count: UInt32 = 0
+        guard CGGetEventTapList(0, nil, &count) == .success, count > 0 else { return false }
+        let placeholder = CGEventTapInformation(eventTapID: 0, tapPoint: .cghidEventTap, options: .defaultTap,
+                                                eventsOfInterest: 0, tappingProcess: 0, processBeingTapped: 0,
+                                                enabled: false, minUsecLatency: 0, avgUsecLatency: 0, maxUsecLatency: 0)
+        var taps = [CGEventTapInformation](repeating: placeholder, count: Int(count))
+        guard CGGetEventTapList(count, &taps, &count) == .success else { return false }
+        return tapContainsKeyEvents(Array(taps.prefix(Int(count))), pid: pid, requiredMask: requiredMask)
+    }
+
     static func checkAccess() -> Bool {
-        let mask = (CGEventMask(1) << CGEventType.keyDown.rawValue) | (CGEventMask(1) << CGEventType.keyUp.rawValue)
         guard let probe = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap,
-                                           options: .defaultTap, eventsOfInterest: mask,
-                                           callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil) else { return false }
+                                            options: .defaultTap, eventsOfInterest: requiredKeyMask,
+                                            callback: { _, _, event, _ in Unmanaged.passUnretained(event) }, userInfo: nil) else { return false }
+        // Accessibility alone can create a tap with keyDown/keyUp stripped on newer macOS.
+        let receivesKeys = tapReceivesKeyEvents(requiredMask: requiredKeyMask) || CGPreflightListenEventAccess()
         // Never attach the probe to a run loop or inspect any events.
         CGEvent.tapEnable(tap: probe, enable: false)
         CFMachPortInvalidate(probe)
-        return true
+        return receivesKeys
     }
 
     func update(bindings: [KeyBinding], recording: Bool) {
@@ -74,6 +92,10 @@ final class HyperKeyEngine {
         thread.qualityOfService = .userInteractive
         thread.start()
         ready.wait()
+        guard Self.tapReceivesKeyEvents() else {
+            stop()
+            throw AppError.message("Enable Input Monitoring for HyperSpace in System Settings, then click Recheck permissions.")
+        }
     }
 
     func stop() {
