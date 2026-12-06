@@ -56,7 +56,15 @@ final class HyperKeyEngine {
     }
 
     func start() throws {
-        guard tap == nil else { return }
+        // A tap left over from before sleep/lock can go stale: invalidate it and create a fresh one
+        // instead of silently relying on a tap that macOS may have disabled or stopped delivering to.
+        if let existing = tap {
+            if CFMachPortIsValid(existing) && Self.tapReceivesKeyEvents() {
+                CGEvent.tapEnable(tap: existing, enable: true)
+                return
+            }
+            stop()
+        }
         let types: [CGEventType] = [.keyDown, .keyUp, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp, .scrollWheel, .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         let callback: CGEventTapCallBack = { proxy, type, event, context in

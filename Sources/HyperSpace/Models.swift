@@ -112,7 +112,34 @@ struct Configuration: Codable, Equatable {
 
 enum AppError: LocalizedError {
     case message(String)
-    var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+    /// A remapping problem a user must fix (e.g. another keyboard utility changed Caps Lock).
+    /// Transient errors (hidutil failures, offline keyboards) stay `.message`.
+    case externalChange(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text), .externalChange(let text): return text
+        }
+    }
+}
+
+/// Decides when a failed Caps Lock check may pause HyperSpace. Only another utility that keeps
+/// changing Caps Lock pauses it; every other failure (hidutil errors, keyboards re-enumerating
+/// at unlock, identical-keyboard mismatches) keeps HyperSpace enabled and simply retries.
+struct RemapFailurePolicy {
+    enum Decision: Equatable { case retry, pause }
+    static let conflictLimit = 3
+    private(set) var conflictStreak = 0
+
+    mutating func record(_ error: Error) -> Decision {
+        guard let error = error as? AppError, case .externalChange = error else {
+            conflictStreak = 0
+            return .retry
+        }
+        conflictStreak += 1
+        return conflictStreak >= Self.conflictLimit ? .pause : .retry
+    }
+
+    mutating func reset() { conflictStreak = 0 }
 }
 
 enum KeyboardKey {

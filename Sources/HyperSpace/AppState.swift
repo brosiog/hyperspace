@@ -21,6 +21,12 @@ final class AppState: ObservableObject {
     private var observers: [NSObjectProtocol] = []
     private var activationObserver: NSObjectProtocol?
     private var reconciling = false
+    /// False while the session is locked/sleeping; remapper checks are skipped then.
+    private var sessionActive = true
+    /// Tracks repeated Caps Lock conflicts; transient failures never pause HyperSpace.
+    private var remapFailures = RemapFailurePolicy()
+    /// The notice last shown for a remapper check, so it clears once checks succeed again.
+    private var remapNotice: String?
     var onStatusChange: (() -> Void)?
     var permissionsReady: Bool {
         PermissionAssessment(accessibility: accessibility, inputMonitoring: inputMonitoring, eventTapAvailable: keyboardAccess).ready
@@ -58,6 +64,7 @@ final class AppState: ObservableObject {
 
     func start() {
         refreshPermissions(forceProbe: true)
+        if !configuration.enabled { remapper.clearOrphanedMapping() }
         reconcile()
         loginEnabled = SMAppService.mainApp.status == .enabled
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
@@ -65,16 +72,49 @@ final class AppState: ObservableObject {
             let wasTrusted = self.permissionsReady
             self.refreshPermissions()
             if wasTrusted != self.permissionsReady { self.reconcile() }
+            // Bring the app back if the last attempt failed transiently (e.g. during unlock).
+            if self.configuration.enabled && self.accessibility && !self.active { self.reconcile() }
             // HID mappings disappear when the last keyboard disconnects.
-            if self.active {
-                do { try self.remapper.checkAfterWake() }
-                catch { self.notice = error.localizedDescription; self.setEnabled(false) }
+            // Skip the check while locked/asleep: hidutil and keyboard enumeration are unreliable
+            // then, and the failure must not pause HyperSpace.
+            if self.active && self.sessionActive {
+                do {
+                    try self.remapper.checkAfterWake()
+                    self.remapFailures.reset()
+                    if let shown = self.remapNotice, self.notice == shown {
+                        self.notice = nil
+                        self.remapNotice = nil
+                    }
+                } catch {
+                    // Failures never write enabled=false by themselves; the remapping stays in place
+                    // and the next tick retries. Only a persistent conflict with another utility pauses.
+                    self.remapNotice = error.localizedDescription
+                    self.notice = error.localizedDescription
+                    if self.remapFailures.record(error) == .pause {
+                        self.remapFailures.reset()
+                        self.setEnabled(false)
+                    }
+                }
             }
         }
         let center = NSWorkspace.shared.notificationCenter
-        observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.engine.resetHeldKeys() })
-        observers.append(center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.engine.resetHeldKeys() })
-        observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in self?.reconcile() })
+        observers.append(center.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionActive = false
+            self?.engine.resetHeldKeys()
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionActive = false
+            self?.engine.resetHeldKeys()
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.sessionDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionActive = true
+            self?.refreshPermissions(forceProbe: true)
+            self?.reconcile()
+        })
+        observers.append(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.sessionActive = true
+            self?.reconcile()
+        })
         activationObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refreshPermissions(forceProbe: true)
             self?.reconcile()
@@ -145,8 +185,14 @@ final class AppState: ObservableObject {
                 active = true
             } catch {
                 engine.stop()
-                try? remapper.disable()
-                if !engine.isRunning { keyboardAccess = false }
+                if !accessibility {
+                    // Definitive: no Accessibility access. Tear everything down.
+                    try? remapper.disable()
+                    keyboardAccess = false
+                }
+                // Otherwise the failure is transient (e.g. HID services during unlock): keep
+                // the remapping in place, leave configuration.enabled untouched, and let the
+                // timer retry.
                 active = false
                 notice = error.localizedDescription
             }

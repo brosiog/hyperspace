@@ -199,6 +199,16 @@ final class CapsLockRemapper {
         watchdog = nil
     }
 
+    /// Removes a Caps Lock → F18 mapping left by a run that exited without restoring it.
+    /// Skipped while a recovery file exists, because then HyperSpace still tracks the mapping.
+    func clearOrphanedMapping() {
+        guard !active, !FileManager.default.fileExists(atPath: Self.recoveryURL.path) else { return }
+        for matching in (try? Self.keyboardScopes()) ?? [] {
+            guard let mappings = try? Self.readMappings(matching: matching), mappings.contains(Self.ownMapping) else { continue }
+            try? Self.writeMappings(mappings.filter { $0.source != Self.caps }, matching: matching)
+        }
+    }
+
     func checkAfterWake() throws {
         guard active else { return }
         var recovery = try JSONDecoder().decode(RemapRecovery.self, from: Data(contentsOf: Self.recoveryURL))
@@ -211,7 +221,7 @@ final class CapsLockRemapper {
                 try Self.writeMappings(mappings.filter { $0.source != Self.caps } + [Self.ownMapping], matching: matching)
             } else if caps.isEmpty { try Self.writeMappings(mappings + [Self.ownMapping], matching: matching) }
             else if caps != [Self.ownMapping] {
-                throw AppError.message("Another utility changed Caps Lock. Pause that utility, then re-enable HyperSpace.")
+                throw AppError.externalChange("Another utility changed Caps Lock. Pause that utility, then re-enable HyperSpace.")
             }
         }
     }
